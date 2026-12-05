@@ -9,7 +9,8 @@ const LEVELS = [
 const API = '/api/streams';
 const $ = (id) => document.getElementById(id);
 
-let game = null;      // { gameId, token(암호화된 게임 상태), level, levelName, card, turn }
+let game = null;      // { gameId, token(암호화된 게임 상태), level, levelName, card, turn, auto }
+let rating = null;    // { rating, games, provisional, suggestedLevel } — /rating, 판이 끝나면 /move 응답으로 갱신 (docs/streams-api.md "레이팅")
 let myBoard, aiBoard, busy = false, cardShownAt = 0, lastAi = -1;
 
 function playerId() {
@@ -64,7 +65,7 @@ async function start(level) {
 	$('start-error').hidden = true;
 	try {
 		const g = await post('/start', { level, playerId: playerId() });
-		game = { ...g };
+		game = { ...g, auto: level === 'auto' };
 		myBoard = Array(20).fill(0);
 		aiBoard = Array(20).fill(0);
 		lastAi = -1;
@@ -103,7 +104,7 @@ async function place(slot) {
 			$('hint').textContent = '게임 끝';
 			busy = false;
 			render();
-			finish(r.playerScore, r.aiScore);
+			finish(r.playerScore, r.aiScore, r.rating);
 			return;
 		}
 		game.card = r.nextCard;
@@ -117,20 +118,75 @@ async function place(slot) {
 	cardShownAt = performance.now();
 }
 
-function finish(me, ai) {
+function finish(me, ai, r) {
 	$('result-title').textContent = me > ai ? '승리!' : me < ai ? '패배' : '무승부';
 	$('final-score').textContent = `나 ${me}점 · AI(${game.levelName}) ${ai}점`;
+	$('rating-result').hidden = !r;   // 반영되지 않은 판(레이팅 서버 오류 등)은 숨긴다
+	if (r) {
+		rating = r;
+		countUp($('rating-value'), r.rating - r.delta, r.rating);
+		$('rating-delta').textContent = r.delta > 0 ? `+${r.delta}` : r.delta < 0 ? `−${-r.delta}` : '±0';
+		$('rating-delta').className = 'delta' + (r.delta > 0 ? ' up' : r.delta < 0 ? ' down' : '');
+		$('rating-result-note').textContent = ratingNote(r);
+		showRating();
+	}
+	$('again-btn').textContent = game.auto ? `한 판 더 · 상대 ${levelName(rating ? rating.suggestedLevel : game.level)}` : '한 판 더';
 	$('end-screen').classList.remove('hidden');
+}
+
+// ── 레이팅 (점수 기반 Elo) ──
+const levelName = (lv) => LEVELS.find((l) => l.level === lv).name;
+const ratingNote = (r) => (r.provisional ? `배치 ${r.games}/10` : `${r.games}판`);
+
+function showRating() {
+	$('rating-line').hidden = false;
+	$('my-rating').textContent = rating.rating;
+	$('rating-note').textContent = ratingNote(rating);
+	$('auto-sub').textContent = `지금 상대: ${levelName(rating.suggestedLevel)}`;
+}
+
+async function loadRating() {
+	const id = playerId();
+	if (!id) return;
+	try {
+		const r = await post('/rating', { playerId: id });
+		for (const l of r.levels) {
+			const el = document.querySelector(`[data-level="${l.level}"] .lv-rating`);
+			if (el) el.textContent = `레이팅 ${l.rating}`;
+		}
+		rating = r;
+		showRating();
+	} catch {
+		// 레이팅을 못 읽으면 표시만 숨긴 채로 둔다. 자동 매칭은 서버가 보통으로 시작한다
+	}
+}
+
+/** 바뀐 숫자를 짧게 세어 올린다 (ease-out-expo, 280ms). 움직임 줄이기 설정이면 바로 */
+function countUp(el, from, to) {
+	if (from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+		el.textContent = to;
+		return;
+	}
+	el.textContent = from;
+	const t0 = performance.now(), dur = 280;
+	const step = (t) => {
+		const p = Math.min((t - t0) / dur, 1);
+		el.textContent = Math.round(from + (to - from) * (p === 1 ? 1 : 1 - 2 ** (-10 * p)));
+		if (p < 1) requestAnimationFrame(step);
+	};
+	requestAnimationFrame(step);
 }
 
 LEVELS.forEach(({ level, name, avg }) => {
 	const b = document.createElement('button');
 	b.className = 'btn level-btn';
-	b.innerHTML = `<span class="lv-name">${name}</span><span class="lv-avg">AI 평균 ${avg}점</span>`;
+	b.dataset.level = level;
+	b.innerHTML = `<span class="lv-name">${name}</span><span class="lv-avg"><span class="lv-rating"></span>AI 평균 ${avg}점</span>`;
 	b.addEventListener('click', () => start(level));
 	$('levels').appendChild(b);
 });
-$('again-btn').addEventListener('click', () => start(game.level));
+$('auto-btn').addEventListener('click', () => start('auto'));
+$('again-btn').addEventListener('click', () => start(game.auto ? 'auto' : game.level));
 $('level-btn').addEventListener('click', () => {
 	$('end-screen').classList.add('hidden');
 	$('start-screen').classList.remove('hidden');
@@ -139,3 +195,4 @@ $('level-btn').addEventListener('click', () => {
 myBoard = Array(20).fill(0);
 aiBoard = Array(20).fill(0);
 render();
+loadRating();

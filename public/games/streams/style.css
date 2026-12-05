@@ -10,6 +10,10 @@
 	--cyan: #57C7F5;
 	--text: #EDEBE6;
 	--text-dim: #9B99A3;
+	--up: #6BD69A;     /* 레이팅이 오름 — 바뀔 때만 쓰는 의미색 */
+	--down: #F59A8B;   /* 레이팅이 내림 (.error 와 같은 색) */
+	--ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+	--dur-fast: 160ms;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -96,4 +100,17 @@ button.slot:disabled { cursor: default; }
 .level-btn { display: flex; flex-direction: column; gap: 2px; }
 .lv-name { font-weight: 700; }
 .lv-avg { font-size: 0.75rem; color: var(--text-dim); }
+.lv-rating { display: block; color: var(--text); font-variant-numeric: tabular-nums; }
+.btn-auto { width: min(640px, 100%); border-color: var(--lamp-deep); }
+.btn-auto .lv-name { color: var(--lamp); }
+.num { font-variant-numeric: tabular-nums; }
+.rating-line { font-size: 0.9375rem; color: var(--text-dim); }
+.rating-line b, .rating-result b { color: var(--text); }
+.rating-note { font-size: 0.8125rem; color: var(--text-dim); }
+.rating-result { font-size: 1rem; }
+.delta { font-weight: 700; font-variant-numeric: tabular-nums; animation: delta-in var(--dur-fast) var(--ease-out-expo); }
+.delta.up { color: var(--up); }
+.delta.down { color: var(--down); }
+@keyframes delta-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .delta { animation: none; } }
 .end-buttons { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
