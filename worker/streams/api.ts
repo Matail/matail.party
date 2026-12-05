@@ -1,6 +1,7 @@
 // STREAMS API — 계약 전체는 docs/streams-api.md
-//   POST /api/streams/start  { level, playerId? }          → { gameId, token, level, levelName, turn, card }
-//   POST /api/streams/move   { token, slot, thinkMs? }       → { token, aiSlot, turn, playerScore, aiScore, nextCard | finished }
+//   POST /api/streams/start  { level | "auto", playerId? }  → { gameId, token, level, levelName, turn, card }
+//   POST /api/streams/move   { token, slot, thinkMs? }       → { token, aiSlot, turn, playerScore, aiScore, nextCard | finished (+ rating) }
+//   POST /api/streams/rating { playerId }                    → { rating, games, provisional, suggestedLevel, levels }  (점수 기반 Elo, rating.ts)
 //   POST /api/streams/events { sessionId?, playerId?, events } → 202 { accepted }   (행동 기록, events.ts)
 //   GET  /api/streams/stats · /api/streams/live(웹소켓)                              (실시간 통계, stats.ts)
 //   POST /api/streams/rooms · /rooms/{code}/join, GET /rooms/{code}/ws(웹소켓)      (멀티 방, room.ts · roomdo.ts)
@@ -17,6 +18,7 @@ import type { StatsHub } from "./statshub.ts";
 import type { StreamsRoom } from "./roomdo.ts";
 import { CODE_CHARS, CODE_LEN, cleanName, normCode } from "./room.ts";
 import { N, newDeck, score } from "./game.ts";
+import { LADDER, rateFinished, readRating, START_MEAN, view } from "./rating.ts";
 import { open, seal, type GameState } from "./state.ts";
 import { setting } from "../settings.ts";
 
@@ -66,10 +68,10 @@ function background(ctx: ExecutionContext, write: Promise<unknown>) {
 const collecting = (env: Env) => setting(env.DB, "streams", "collect", true);
 
 async function start(req: Request, env: Env, ctx: ExecutionContext) {
-  const body = (await req.json().catch(() => ({}))) as { level?: number; playerId?: string };
-  const level = Number(body.level) as Level;
-  if (!(level in LEVELS)) return json({ error: "level must be 1~5" }, 400);
+  const body = (await req.json().catch(() => ({}))) as { level?: number | "auto"; playerId?: string };
   const playerId = typeof body.playerId === "string" ? body.playerId.slice(0, 64) : null;
+  const level = (body.level === "auto" ? await autoLevel(env, playerId) : Number(body.level)) as Level;
+  if (!(level in LEVELS)) return json({ error: 'level must be 1~5 or "auto"' }, 400);
   const state: GameState = { id: randomId(12), level, deck: newDeck(), pb: Array(N).fill(0), ab: Array(N).fill(0), turn: 0 };
   if (await collecting(env)) {
     const empty = JSON.stringify(state.pb);
@@ -83,6 +85,13 @@ async function start(req: Request, env: Env, ctx: ExecutionContext) {
     state.rec = false;
   }
   return json({ gameId: state.id, token: await seal(state, env.STREAMS_KEY), level, levelName: LEVELS[level].name, turn: 0, card: state.deck[0] });
+}
+
+/** 자동 매칭: 레이팅이 가장 가까운 단계. 기록이 없거나 읽지 못하면 출발점의 단계(보통) */
+async function autoLevel(env: Env, playerId: string | null): Promise<Level> {
+  const fallback = view(0, START_MEAN).suggestedLevel;
+  if (!playerId) return fallback;
+  return readRating(env.DB, playerId).then((r) => r.suggestedLevel, (e) => (console.error("streams rating read failed", e), fallback));
 }
 
 async function move(req: Request, env: Env, ctx: ExecutionContext) {
@@ -105,18 +114,20 @@ async function move(req: Request, env: Env, ctx: ExecutionContext) {
   const ps = score(next.pb), as = score(next.ab);
   const thinkMs = Number.isFinite(body.thinkMs) ? Math.max(0, Math.round(body.thinkMs!)) : null;
 
-  if (g.rec !== false) record(env, ctx, req, g, next, card, slot, aiSlot, thinkMs);
+  const write = g.rec !== false ? record(env, ctx, req, g, next, card, slot, aiSlot, thinkMs) : null;
+  // 마지막 수만 기록을 기다려 레이팅을 반영하고 응답에 싣는다
+  const rating = finished && write ? await rateAfter(env, g.id, write) : null;
 
   const res = json({
     token: await seal(next, env.STREAMS_KEY), aiSlot, turn: next.turn, playerScore: ps, aiScore: as,
-    ...(finished ? { finished: true } : { nextCard: g.deck[next.turn] }),
+    ...(finished ? { finished: true, ...(rating ? { rating } : {}) } : { nextCard: g.deck[next.turn] }),
   });
   res.headers.set("server-timing", `model;dur=${aiMs}`);
   return res;
 }
 
-/** 한 수를 D1 과 실시간 집계에 남긴다 (응답 뒤에) */
-function record(env: Env, ctx: ExecutionContext, req: Request, g: GameState, next: GameState, card: number, slot: number, aiSlot: number, thinkMs: number | null) {
+/** 한 수를 D1 과 실시간 집계에 남긴다 (응답 뒤에). D1 쓰기를 돌려준다 — 마지막 수는 레이팅 때문에 기다린다 */
+function record(env: Env, ctx: ExecutionContext, req: Request, g: GameState, next: GameState, card: number, slot: number, aiSlot: number, thinkMs: number | null): Promise<D1Result[]> {
   const finished = next.turn === N;
   const ps = score(next.pb), as = score(next.ab), now = new Date().toISOString();
   // 옛 토큰으로 같은 턴을 다시 두면 처음 기록을 유지하고 attempts 만 올린다 (분석에서 제외용)
@@ -130,10 +141,38 @@ function record(env: Env, ctx: ExecutionContext, req: Request, g: GameState, nex
          player_score = ?, ai_score = ?, finished_at = ? WHERE id = ? AND status = 'playing'`,
     ).bind(JSON.stringify(next.pb), JSON.stringify(next.ab), N, ps, as, now, g.id));
   }
-  background(ctx, env.DB.batch(writes));
+  const write = env.DB.batch(writes);
+  background(ctx, write);
   // 실시간 통계: 첫 수(어느 칸에 먼저 두나)와 판 결과만. 옛 토큰으로 다시 보낸 수는 허브가 판 id 로 걸러 낸다
   if (g.turn === 0) background(ctx, hub(env).first(g.id, card, slot, clientOf(req)));
   if (finished) background(ctx, hub(env).finished({ id: g.id, level: g.level, me: ps, ai: as, client: clientOf(req) }));
+  return write;
+}
+
+/** 끝난 판의 레이팅 반영. 이 요청이 판을 끝냈을 때만 (옛 토큰으로 다시 끝내면 판 상태가 이미 finished 라 건너뛴다).
+ *  레이팅이 실패해도(예: 마이그레이션 0009 전) 게임 응답은 그대로 간다 */
+async function rateAfter(env: Env, id: string, write: Promise<D1Result[]>) {
+  try {
+    const results = await write;
+    if (results[1]?.meta.changes !== 1) return null;
+    return await rateFinished(env.DB, id);
+  } catch (e) {
+    console.error("streams rating failed", e);
+    return null;
+  }
+}
+
+async function rating(req: Request, env: Env) {
+  const body = (await req.json().catch(() => ({}))) as { playerId?: string };
+  const playerId = typeof body.playerId === "string" ? body.playerId.slice(0, 64) : "";
+  if (!playerId) return json({ error: "playerId required" }, 400);
+  const levels = LADDER.map((l) => ({ level: l.level, name: LEVELS[l.level].name, rating: l.rating }));
+  try {
+    return json({ ...(await readRating(env.DB, playerId)), levels });
+  } catch (e) {
+    console.error("streams rating read failed", e);
+    return json({ error: "rating unavailable" }, 503);
+  }
 }
 
 async function events(req: Request, env: Env, ctx: ExecutionContext) {
@@ -203,5 +242,6 @@ export async function handleStreams(req: Request, env: Env, ctx: ExecutionContex
   if (path === "/api/streams/start") return start(req, env, ctx);
   if (path === "/api/streams/move") return move(req, env, ctx);
   if (path === "/api/streams/events") return events(req, env, ctx);
+  if (path === "/api/streams/rating") return rating(req, env);
   return json({ error: "not found" }, 404);
 }
