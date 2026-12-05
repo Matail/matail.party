@@ -154,6 +154,7 @@ async function loadRating() {
 			const el = document.querySelector(`[data-level="${l.level}"] .lv-rating`);
 			if (el) el.textContent = `레이팅 ${l.rating}`;
 		}
+		if (rating) return;   // 그 사이 판이 끝나 /move 로 더 새 값을 받았다
 		rating = r;
 		showRating();
 	} catch {
