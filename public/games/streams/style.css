@@ -14,6 +14,7 @@
 	--down: #F59A8B;   /* 레이팅이 내림 (.error 와 같은 색) */
 	--ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 	--dur-fast: 160ms;
+	--mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;   /* 코드처럼 옮겨 적는 글자 */
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -79,6 +80,7 @@ button.slot:disabled { cursor: default; }
 .overlay {
 	position: fixed; inset: 0; z-index: 10;
 	display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem;
+	justify-content: safe center; overflow-y: auto; /* 낮은 화면에서 기록 코드를 펼쳐도 위가 잘리지 않고 스크롤된다 */
 	padding: 1.5rem 16px; text-align: center;
 	background: rgba(10, 10, 15, 0.94); backdrop-filter: blur(6px);
 }
@@ -112,3 +114,21 @@ button.slot:disabled { cursor: default; }
 @keyframes delta-in { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) { .delta { animation: none; } }
 .end-buttons { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+
+/* 기록 코드 — 접어 둔 보조 기능 (주 동작은 자동 매칭 하나) */
+.code-box { width: min(640px, 100%); font-size: 0.875rem; color: var(--text-dim); }
+.code-box summary { cursor: pointer; padding: 6px 12px; border-radius: 8px; }
+.code-box summary:hover { color: var(--text); }
+.code-box summary:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+.code-box[open] { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 6px 16px 12px; }
+.code-mine { margin: 6px 0 10px; }
+.code-value { font-family: var(--mono); font-size: 1.125rem; letter-spacing: 0.08em; color: var(--text); }
+.code-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: center; margin-bottom: 6px; }
+.code-input {
+	width: 14ch; padding: 10px 12px; border-radius: 10px; text-align: center; text-transform: uppercase;
+	font-family: var(--mono); font-size: 1rem; letter-spacing: 0.08em;
+	color: var(--text); background: var(--surface-2); border: 1px solid var(--border-lit);
+}
+.code-input:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+.code-status { min-height: 1.3em; margin-top: 4px; }
+.code-status.error { color: var(--down); }

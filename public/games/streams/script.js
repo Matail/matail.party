@@ -159,6 +159,52 @@ async function loadRating() {
 	}
 }
 
+// ── 기록 코드: 다른 기기에서 같은 playerId 로 이어 두기 (docs/streams-api.md "기록 코드") ──
+const CODE_ERRORS = {
+	'invalid code': '코드 8자를 다시 확인해 주세요.',
+	'code not found': '그런 코드가 없어요. 다시 확인해 주세요.',
+	'too many requests': '너무 자주 시도했어요. 1분 뒤 다시 해 주세요.',
+};
+
+function codeStatus(text, error = false) {
+	$('code-status').textContent = text;
+	$('code-status').classList.toggle('error', error);
+}
+
+/** 펼칠 때 한 번 내 코드를 받는다 (없으면 서버가 만든다) */
+async function showMyCode() {
+	if (!$('code-box').open || $('my-code').dataset.code) return;
+	const id = playerId();
+	if (!id) return codeStatus('이 브라우저는 저장소를 쓸 수 없어 코드를 받을 수 없어요.', true);
+	try {
+		$('my-code').textContent = $('my-code').dataset.code = (await post('/player-code', { playerId: id })).code;
+	} catch {
+		codeStatus('코드를 받지 못했어요. 잠시 뒤 다시 열어 주세요.', true);
+	}
+}
+
+/** 코드의 playerId 를 이 기기에 저장하고 레이팅을 다시 읽는다 */
+async function loadByCode(e) {
+	e.preventDefault();
+	const code = $('code-input').value.trim();
+	if (!code) return codeStatus('코드 8자를 적어 주세요.', true);
+	codeStatus('불러오는 중…');
+	try {
+		const r = await post('/player-code/load', { code });
+		if (r.playerId === playerId()) return codeStatus('지금 이 기기의 코드예요.');
+		localStorage.setItem('streams-player', r.playerId);
+		$('my-code').textContent = $('my-code').dataset.code = r.code;
+		$('code-input').value = '';
+		rating = null;
+		$('rating-line').hidden = true;
+		$('auto-sub').textContent = '레이팅에 맞는 AI와 둡니다';
+		await loadRating();
+		codeStatus(rating ? `불러왔어요 · 레이팅 ${rating.rating}` : '불러왔어요.');
+	} catch (err) {
+		codeStatus(CODE_ERRORS[err.message] ?? '불러오지 못했어요. 잠시 뒤 다시 해 주세요.', true);
+	}
+}
+
 /** 바뀐 숫자를 짧게 세어 올린다 (ease-out-expo, 280ms). 움직임 줄이기 설정이면 바로 */
 function countUp(el, from, to) {
 	if (from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -181,6 +227,8 @@ $('level-btn').addEventListener('click', () => {
 	$('end-screen').classList.add('hidden');
 	$('start-screen').classList.remove('hidden');
 });
+$('code-box').addEventListener('toggle', showMyCode);
+$('code-form').addEventListener('submit', loadByCode);
 
 myBoard = Array(20).fill(0);
 aiBoard = Array(20).fill(0);

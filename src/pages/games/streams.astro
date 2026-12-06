@@ -52,6 +52,18 @@
 			<button class="btn level-btn btn-auto" id="auto-btn">
 				<span class="lv-name">자동 매칭</span><span class="lv-avg" id="auto-sub">레이팅에 맞는 AI와 둡니다</span>
 			</button>
+			<!-- 기록 코드: 다른 기기에서 같은 레이팅으로 이어 두기 (docs/streams-api.md "기록 코드"). 펼칠 때 내 코드를 받는다 -->
+			<details class="code-box" id="code-box">
+				<summary>기록 코드 · 다른 기기에서 이어 하기</summary>
+				<p class="code-mine">내 코드 <b class="code-value" id="my-code">…</b></p>
+				<form class="code-form" id="code-form">
+					<label for="code-input">다른 기기의 코드</label>
+					<input class="code-input" id="code-input" name="code" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH">
+					<button class="btn btn-ghost" type="submit">불러오기</button>
+				</form>
+				<p class="rating-note">불러오면 이 기기는 그 코드의 레이팅으로 이어서 둡니다.</p>
+				<p class="code-status" id="code-status" role="status"></p>
+			</details>
 			<p class="notice">플레이 기록(카드 배치와 걸린 시간)은 AI 연구를 위해 익명으로 저장됩니다.</p>
 			<p class="error" id="start-error" hidden></p>
 		</div>
