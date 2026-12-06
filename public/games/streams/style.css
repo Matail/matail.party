@@ -79,6 +79,7 @@ button.slot:disabled { cursor: default; }
 .overlay {
 	position: fixed; inset: 0; z-index: 10;
 	display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem;
+	justify-content: safe center; overflow-y: auto; /* 낮은 화면에서 로그인 칸을 펼쳐도 위가 잘리지 않고 스크롤된다 */
 	padding: 1.5rem 16px; text-align: center;
 	background: rgba(10, 10, 15, 0.94); backdrop-filter: blur(6px);
 }
@@ -112,3 +113,23 @@ button.slot:disabled { cursor: default; }
 @keyframes delta-in { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) { .delta { animation: none; } }
 .end-buttons { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+
+/* 계정 — 접어 둔 보조 기능 (주 동작은 자동 매칭 하나) */
+.account-box { width: min(640px, 100%); font-size: 0.875rem; color: var(--text-dim); }
+.account-box summary { cursor: pointer; padding: 6px 12px; border-radius: 8px; }
+.account-box summary:hover { color: var(--text); }
+.account-box summary:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+.account-box[open] { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 6px 16px 12px; }
+.account-form, .account-in { display: grid; gap: 10px; justify-items: center; margin: 8px 0 4px; }
+.account-form[hidden], .account-in[hidden] { display: none; }
+.field { display: flex; gap: 8px; align-items: center; }
+.field span { width: 4.5em; text-align: right; }
+.account-input {
+	width: 18ch; padding: 10px 12px; border-radius: 10px; font-size: 1rem;
+	color: var(--text); background: var(--surface-2); border: 1px solid var(--border-lit);
+}
+.account-input:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+.account-buttons { display: flex; gap: 8px; }
+.account-name { color: var(--text); }
+.account-status { min-height: 1.3em; margin-top: 4px; }
+.account-status.error { color: var(--down); }

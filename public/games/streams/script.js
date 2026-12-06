@@ -152,11 +152,89 @@ async function loadRating() {
 	try {
 		const r = await post('/rating', { playerId: id });
 		if (rating) return;   // 그 사이 판이 끝나 /move 로 더 새 값을 받았다
+		if (playerId() !== id) return;   // 그 사이 로그인 · 로그아웃으로 사람이 바뀌었다 (새 id 의 응답을 기다린다)
 		rating = r;
 		showRating();
 	} catch {
 		// 레이팅을 못 읽으면 표시만 숨긴 채로 둔다. 자동 매칭은 서버가 보통으로 시작한다
 	}
+}
+
+// ── 계정: 아이디 · 비밀번호로 다른 기기에서 같은 playerId 로 이어 두기 (docs/streams-api.md "계정") ──
+const ACCOUNT_ERRORS = {
+	'invalid username': '아이디는 영문 소문자·숫자·_ 3~16자로 적어 주세요.',
+	'invalid password': '비밀번호는 8~64자로 적어 주세요.',
+	'username taken': '이미 있는 아이디예요. 다른 아이디를 적어 주세요.',
+	'already registered': '이 기기의 기록은 이미 다른 아이디에 이어져 있어요. 그 아이디로 로그인해 주세요.',
+	'wrong username or password': '아이디나 비밀번호가 맞지 않아요.',
+	'too many requests': '너무 자주 시도했어요. 1분 뒤 다시 해 주세요.',
+};
+
+function savedUser() {
+	try {
+		return localStorage.getItem('streams-user');
+	} catch {
+		return null;
+	}
+}
+
+function accountStatus(text, error = false) {
+	$('account-status').textContent = text;
+	$('account-status').classList.toggle('error', error);
+}
+
+/** 로그인돼 있으면 아이디와 로그아웃, 아니면 로그인 폼 */
+function showAccount() {
+	const user = savedUser();
+	$('account-summary').textContent = user ? `로그인됨 · ${user}` : '로그인 · 다른 기기에서 이어 하기';
+	$('account-form').hidden = !!user;
+	$('account-in').hidden = !user;
+	$('account-name').textContent = user ?? '';
+}
+
+/** 이 기기의 playerId 를 바꾸고 (null 이면 새 익명 id) 레이팅을 다시 읽는다 */
+async function switchPlayer(id) {
+	if (id) localStorage.setItem('streams-player', id);
+	else localStorage.removeItem('streams-player');
+	rating = null;
+	$('rating-line').hidden = true;
+	$('auto-sub').textContent = '레이팅에 맞는 AI와 둡니다';
+	await loadRating();
+}
+
+/** 로그인: 아이디의 playerId 로 바꾼다. 가입: 지금 playerId 를 새 아이디에 묶는다 */
+async function submitAccount(e) {
+	e.preventDefault();
+	const signup = e.submitter?.value === 'signup';
+	const username = $('account-user').value.trim();
+	const password = $('account-pass').value;
+	if (!username || !password) return accountStatus('아이디와 비밀번호를 적어 주세요.', true);
+	const id = playerId();
+	if (!id) return accountStatus('이 브라우저는 저장소를 쓸 수 없어 로그인할 수 없어요.', true);
+	accountStatus(signup ? '가입하는 중…' : '로그인하는 중…');
+	try {
+		const r = await post(signup ? '/signup' : '/login', signup ? { username, password, playerId: id } : { username, password });
+		localStorage.setItem('streams-user', r.username);
+		$('account-pass').value = '';
+		showAccount();
+		if (r.playerId !== id) await switchPlayer(r.playerId);
+		if (signup) accountStatus('가입했어요. 다른 기기에서 이 아이디로 로그인하면 이어서 둘 수 있어요.');
+		else accountStatus(rating ? `로그인했어요 · 레이팅 ${rating.rating}` : '로그인했어요.');
+	} catch (err) {
+		accountStatus(ACCOUNT_ERRORS[err.message] ?? '잠시 뒤 다시 해 주세요.', true);
+	}
+}
+
+/** 로그아웃: 저장한 아이디와 playerId 를 지우고 새 익명 id 로 둔다 (아이디의 기록은 서버에 그대로) */
+async function logout() {
+	try {
+		localStorage.removeItem('streams-user');
+		await switchPlayer(null);
+	} catch {
+		// 저장소를 못 쓰는 브라우저 — 로그인도 안 됐을 것이다
+	}
+	showAccount();
+	accountStatus('로그아웃했어요. 다시 로그인하면 이어서 둘 수 있어요.');
 }
 
 /** 바뀐 숫자를 짧게 세어 올린다 (ease-out-expo, 280ms). 움직임 줄이기 설정이면 바로 */
@@ -181,6 +259,9 @@ $('level-btn').addEventListener('click', () => {
 	$('end-screen').classList.add('hidden');
 	$('start-screen').classList.remove('hidden');
 });
+$('account-form').addEventListener('submit', submitAccount);
+$('logout-btn').addEventListener('click', logout);
+showAccount();
 
 myBoard = Array(20).fill(0);
 aiBoard = Array(20).fill(0);
