@@ -62,8 +62,9 @@
       body > * { position: relative; z-index: 2; }
       @media (prefers-reduced-motion: reduce) { body::before { animation: none; } }
 
+      /* 페이지 맨 위에 붙인다 (fixed 면 아래 소개 글을 읽을 때 글 위에 겹친다) */
       .back-link {
-        position: fixed;
+        position: absolute;
         top: 16px;
         left: 16px;
         z-index: 3;
@@ -185,7 +186,7 @@
 
       createUnityInstance(document.querySelector("#unity-canvas"), {
         arguments: [],
-        dataUrl: "Build/a24c3f67fe9ec5f24e618cd5b5ea1f6d.data",
+        dataUrl: "Build/59d28c343fda9d1eb6d3c32a80711aa5.data",
         frameworkUrl: "Build/1495e1fb15ac12cb33dd0d680f60b199.framework.js",
         codeUrl: "Build/5fefdbfb922e3c5fbd76d139a3193a1d.wasm",
         streamingAssetsUrl: "StreamingAssets",
