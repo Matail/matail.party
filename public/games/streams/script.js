@@ -1,15 +1,16 @@
 // STREAMS 클라이언트. 덱은 서버에만 있고, 서버가 카드를 한 장씩 준다.
+// 상대는 고르지 않는다 — 늘 자동 매칭(서버가 내 레이팅에 가장 가까운 AI 단계를 고름)으로 시작한다.
 const LEVELS = [
-	{ level: 1, name: '입문', avg: 22 },
-	{ level: 2, name: '보통', avg: 33 },
-	{ level: 3, name: '숙련', avg: 39 },
-	{ level: 4, name: '고수', avg: 47 },
-	{ level: 5, name: '마스터', avg: 49 },
+	{ level: 1, name: '입문' },
+	{ level: 2, name: '보통' },
+	{ level: 3, name: '숙련' },
+	{ level: 4, name: '고수' },
+	{ level: 5, name: '마스터' },
 ];
 const API = '/api/streams';
 const $ = (id) => document.getElementById(id);
 
-let game = null;      // { gameId, token(암호화된 게임 상태), level, levelName, card, turn, auto }
+let game = null;      // { gameId, token(암호화된 게임 상태), level, levelName, card, turn }
 let rating = null;    // { rating, games, provisional, suggestedLevel } — /rating, 판이 끝나면 /move 응답으로 갱신 (docs/streams-api.md "레이팅")
 let myBoard, aiBoard, busy = false, cardShownAt = 0, lastAi = -1;
 
@@ -61,11 +62,11 @@ function render() {
 	$('level-name').textContent = game ? game.levelName : '-';
 }
 
-async function start(level) {
+async function start() {
 	$('start-error').hidden = true;
 	try {
-		const g = await post('/start', { level, playerId: playerId() });
-		game = { ...g, auto: level === 'auto' };
+		const g = await post('/start', { level: 'auto', playerId: playerId() });
+		game = { ...g };
 		myBoard = Array(20).fill(0);
 		aiBoard = Array(20).fill(0);
 		lastAi = -1;
@@ -130,7 +131,7 @@ function finish(me, ai, r) {
 		$('rating-result-note').textContent = ratingNote(r);
 		showRating();
 	}
-	$('again-btn').textContent = game.auto ? `한 판 더 · 상대 ${levelName(rating ? rating.suggestedLevel : game.level)}` : '한 판 더';
+	$('again-btn').textContent = rating ? `한 판 더 · 상대 ${levelName(rating.suggestedLevel)}` : '한 판 더';
 	$('end-screen').classList.remove('hidden');
 }
 
@@ -150,10 +151,6 @@ async function loadRating() {
 	if (!id) return;
 	try {
 		const r = await post('/rating', { playerId: id });
-		for (const l of r.levels) {
-			const el = document.querySelector(`[data-level="${l.level}"] .lv-rating`);
-			if (el) el.textContent = `레이팅 ${l.rating}`;
-		}
 		if (rating) return;   // 그 사이 판이 끝나 /move 로 더 새 값을 받았다
 		rating = r;
 		showRating();
@@ -178,16 +175,8 @@ function countUp(el, from, to) {
 	requestAnimationFrame(step);
 }
 
-LEVELS.forEach(({ level, name, avg }) => {
-	const b = document.createElement('button');
-	b.className = 'btn level-btn';
-	b.dataset.level = level;
-	b.innerHTML = `<span class="lv-name">${name}</span><span class="lv-avg"><span class="lv-rating"></span>AI 평균 ${avg}점</span>`;
-	b.addEventListener('click', () => start(level));
-	$('levels').appendChild(b);
-});
-$('auto-btn').addEventListener('click', () => start('auto'));
-$('again-btn').addEventListener('click', () => start(game.auto ? 'auto' : game.level));
+$('auto-btn').addEventListener('click', start);
+$('again-btn').addEventListener('click', start);
 $('level-btn').addEventListener('click', () => {
 	$('end-screen').classList.add('hidden');
 	$('start-screen').classList.remove('hidden');
