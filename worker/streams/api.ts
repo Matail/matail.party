@@ -2,7 +2,7 @@
 //   POST /api/streams/start  { level | "auto", playerId? }  → { gameId, token, level, levelName, turn, card }
 //   POST /api/streams/move   { token, slot, thinkMs? }       → { token, aiSlot, turn, playerScore, aiScore, nextCard | finished (+ rating) }
 //   POST /api/streams/rating { playerId }                    → { rating, games, provisional, suggestedLevel, levels }  (점수 기반 Elo, rating.ts)
-//   POST /api/streams/player-code { playerId } → { code } · /player-code/load { code } → { playerId, code }  (기록 코드, playercode.ts)
+//   POST /api/streams/signup { username, password, playerId } · /login { username, password } → { username, playerId }  (계정, account.ts)
 //   POST /api/streams/events { sessionId?, playerId?, events } → 202 { accepted }   (행동 기록, events.ts)
 //   GET  /api/streams/stats · /api/streams/live(웹소켓)                              (실시간 통계, stats.ts)
 //   POST /api/streams/rooms · /rooms/{code}/join, GET /rooms/{code}/ws(웹소켓)      (멀티 방, room.ts · roomdo.ts)
@@ -19,7 +19,7 @@ import type { StatsHub } from "./statshub.ts";
 import type { StreamsRoom } from "./roomdo.ts";
 import { CODE_CHARS, CODE_LEN, cleanName, normCode } from "./room.ts";
 import { N, newDeck, score } from "./game.ts";
-import { codeFor, formatPlayerCode, normPlayerCode, playerFor } from "./playercode.ts";
+import { createAccount, findAccount, hashPassword, normUsername, validPassword, verifyPassword } from "./account.ts";
 import { LADDER, rateFinished, readRating, START_MEAN, view } from "./rating.ts";
 import { open, seal, type GameState } from "./state.ts";
 import { setting } from "../settings.ts";
@@ -31,7 +31,7 @@ export interface Env {
   STATS: DurableObjectNamespace<StatsHub>;
   ROOMS: DurableObjectNamespace<StreamsRoom>;
   ROOM_LIMIT: RateLimit;
-  CODE_LIMIT: RateLimit;
+  AUTH_LIMIT: RateLimit;
 }
 
 /** 실시간 통계는 한 곳(DO 하나)에 모은다 */
@@ -178,26 +178,35 @@ async function rating(req: Request, env: Env) {
   }
 }
 
-// ── 기록 코드 (docs/streams-api.md "기록 코드") — 코드 맞히기를 막으려고 둘 다 IP 당 제한 ──
+// ── 계정 (docs/streams-api.md "계정") — 비밀번호 맞히기를 막으려고 둘 다 IP 당 제한 ──
 
-const codeLimited = async (req: Request, env: Env) =>
-  !(await env.CODE_LIMIT.limit({ key: req.headers.get("cf-connecting-ip") ?? "local" })).success;
+const authLimited = async (req: Request, env: Env) =>
+  !(await env.AUTH_LIMIT.limit({ key: req.headers.get("cf-connecting-ip") ?? "local" })).success;
 
-async function playerCode(req: Request, env: Env) {
-  const body = (await req.json().catch(() => ({}))) as { playerId?: unknown };
+type AuthBody = { username?: unknown; password?: unknown; playerId?: unknown };
+
+/** 가입: 아이디를 만들어 지금 기기의 playerId 에 묶는다 (지금 레이팅이 그대로 이어진다) */
+async function signup(req: Request, env: Env) {
+  const body = (await req.json().catch(() => ({}))) as AuthBody;
+  const username = normUsername(body.username);
+  if (!username) return json({ error: "invalid username" }, 400);
+  if (!validPassword(body.password)) return json({ error: "invalid password" }, 400);
   const playerId = typeof body.playerId === "string" ? body.playerId.slice(0, 64) : "";
   if (!playerId) return json({ error: "playerId required" }, 400);
-  if (await codeLimited(req, env)) return json({ error: "too many requests" }, 429);
-  return json({ code: formatPlayerCode(await codeFor(env.DB, playerId, new Date().toISOString())) });
+  if (await authLimited(req, env)) return json({ error: "too many requests" }, 429);
+  const r = await createAccount(env.DB, username, playerId, await hashPassword(body.password), new Date().toISOString());
+  return r === "ok" ? json({ username, playerId }) : json({ error: r }, 409);
 }
 
-async function loadPlayerCode(req: Request, env: Env) {
-  const body = (await req.json().catch(() => ({}))) as { code?: unknown };
-  const code = normPlayerCode(body.code);
-  if (!code) return json({ error: "invalid code" }, 400);
-  if (await codeLimited(req, env)) return json({ error: "too many requests" }, 429);
-  const playerId = await playerFor(env.DB, code);
-  return playerId ? json({ playerId, code: formatPlayerCode(code) }) : json({ error: "code not found" }, 404);
+/** 로그인: 아이디의 playerId 를 돌려준다. 클라이언트는 그것을 저장하고 앞으로 그것으로 요청한다 */
+async function login(req: Request, env: Env) {
+  const body = (await req.json().catch(() => ({}))) as AuthBody;
+  const username = normUsername(body.username);
+  if (!username || typeof body.password !== "string") return json({ error: "wrong username or password" }, 401);
+  if (await authLimited(req, env)) return json({ error: "too many requests" }, 429);
+  const acc = await findAccount(env.DB, username);
+  if (!acc || !(await verifyPassword(body.password.slice(0, 256), acc.pw_hash))) return json({ error: "wrong username or password" }, 401);
+  return json({ username, playerId: acc.player_id });
 }
 
 async function events(req: Request, env: Env, ctx: ExecutionContext) {
@@ -268,7 +277,7 @@ export async function handleStreams(req: Request, env: Env, ctx: ExecutionContex
   if (path === "/api/streams/move") return move(req, env, ctx);
   if (path === "/api/streams/events") return events(req, env, ctx);
   if (path === "/api/streams/rating") return rating(req, env);
-  if (path === "/api/streams/player-code") return playerCode(req, env);
-  if (path === "/api/streams/player-code/load") return loadPlayerCode(req, env);
+  if (path === "/api/streams/signup") return signup(req, env);
+  if (path === "/api/streams/login") return login(req, env);
   return json({ error: "not found" }, 404);
 }
