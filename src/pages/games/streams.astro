@@ -48,6 +48,10 @@
 				왼쪽부터 작거나 같은 숫자로 길게 이어질수록 점수가 커집니다 (20칸 전부 이으면 300점).<br>
 				AI도 같은 카드를 받아 자기 보드에 놓습니다. AI는 앞으로 나올 카드를 모릅니다.
 			</p>
+			<p class="rating-line" id="rating-line" hidden>내 레이팅 <b class="num" id="my-rating"></b> <span class="rating-note" id="rating-note"></span></p>
+			<button class="btn level-btn btn-auto" id="auto-btn">
+				<span class="lv-name">자동 매칭</span><span class="lv-avg" id="auto-sub">레이팅에 맞는 AI와 둡니다</span>
+			</button>
 			<div class="levels" id="levels"></div>
 			<p class="notice">플레이 기록(카드 배치와 걸린 시간)은 AI 연구를 위해 익명으로 저장됩니다.</p>
 			<p class="error" id="start-error" hidden></p>
@@ -56,6 +60,9 @@
 		<div class="overlay hidden" id="end-screen">
 			<h1 id="result-title">-</h1>
 			<p class="final" id="final-score"></p>
+			<p class="rating-result" id="rating-result" role="status" hidden>
+				레이팅 <b class="num" id="rating-value"></b> <span class="delta" id="rating-delta"></span> <span class="rating-note" id="rating-result-note"></span>
+			</p>
 			<div class="end-buttons">
 				<button class="btn" id="again-btn">한 판 더</button>
 				<button class="btn btn-ghost" id="level-btn">난이도 바꾸기</button>

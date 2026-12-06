@@ -43,7 +43,7 @@ x-streams-client: <종류>/<버전>
 
 | 필드 | 타입 | 설명 |
 |---|---|---|
-| `level` | 정수 1~5 | 1 입문 · 2 보통 · 3 숙련 · 4 고수 · 5 마스터 |
+| `level` | 정수 1~5 또는 `"auto"` | 1 입문 · 2 보통 · 3 숙련 · 4 고수 · 5 마스터. `"auto"` 는 레이팅에 가장 가까운 단계 (아래 "레이팅"). 응답의 `level` 로 어느 단계인지 안다 |
 | `playerId` | 문자열, 선택 | 기기에 저장한 익명 id. 웹은 `localStorage['streams-player']`, Unity 는 `PlayerPrefs` 에 UUID |
 
 응답 200
@@ -59,7 +59,7 @@ x-streams-client: <종류>/<버전>
 | `turn` | 지금까지 놓은 카드 수 (0) |
 | `card` | 이번에 놓을 카드 (1~30) |
 
-오류: `400 level must be 1~5`
+오류: `400 level must be 1~5 or "auto"`
 
 ## `POST /api/streams/move` — 이번 카드 놓기
 
@@ -93,6 +93,7 @@ x-streams-client: <종류>/<버전>
 | `turn` | 놓은 카드 수 (1~20) |
 | `playerScore` · `aiScore` | 지금 보드의 점수. **화면에는 항상 이 값을 쓴다** (클라이언트 계산은 미리보기용) |
 | `nextCard` / `finished` | 둘 중 하나만 온다 |
+| `rating` | 마지막 수에만, 이 판이 레이팅에 반영됐을 때만 온다: `{ "rating": 1012, "delta": 8, "games": 13, "provisional": false, "suggestedLevel": 2 }` (아래 "레이팅") |
 
 응답 헤더 `server-timing: model;dur=<ms>` — AI 모델을 불러오는 데 걸린 시간 (측정용).
 
@@ -330,6 +331,41 @@ x-streams-client: <종류>/<버전>
 ← {"t":"card","turn":8,"card":4,"timeLeftMs":20000}
 ```
 
+## 레이팅 (점수 기반 Elo)
+
+사람과 AI 는 같은 덱을 따로 두므로 내 점수는 상대 AI 와 무관하다. 그래서 끝난 판의 **내 점수**로 실력을 재고, AI 단계와 같은 Elo 눈금에 세운다.
+AI 단계 레이팅은 고정이다: 입문 743 · 보통 1000 · 숙련 1114 · 고수 1258 · 마스터 1327 (개발 덱 5,000판 같은 덱 승률, 연구 저장소 `bound/notes/elo.md`).
+레이팅 R 인 사람이 단계 L 과 두면 이길 확률은 약 `1 / (1 + 10^((R_L − R) / 400))` 이다.
+
+- 계산 (`worker/streams/rating.ts`): 판 점수의 줄인 평균 m 을 `m ← m + (점수 − m) / min(판수 + 9, 20)` 으로 갱신하고 (처음 m = 31.25, 사람 평균),
+  레이팅은 m 을 단계 (평균 점수, 레이팅) 꺾은선에 대 읽는다. 처음 레이팅은 960 이다.
+- 반영하는 판: `playerId` 가 있고 끝까지 둔 AI 대전 중 학습 데이터 규칙(`streams_clean_games`)을 통과한 판 — 에디터 판, 옛 토큰으로 다시 둔 턴이 있는 판은 빠진다.
+  상대 단계(직접 고름 · 자동)는 상관없다. 같은 판은 한 번만 반영한다. 멀티(방) 판은 아직 넣지 않는다.
+- `provisional` 은 반영한 판이 10판 미만일 때 `true` — 화면에 "배치 중" 처럼 표시한다.
+- 레이팅은 기기마다 따로다 (`playerId` 가 기기마다 다르다). 수집이 꺼진 동안 끝낸 판은 반영되지 않는다.
+
+### `POST /api/streams/rating` — 내 레이팅
+
+요청 `{ "playerId": "0b6e…" }` (없으면 `400 playerId required`)
+
+응답 200
+
+```json
+{ "rating": 960, "games": 0, "provisional": true, "suggestedLevel": 2,
+  "levels": [{ "level": 1, "name": "입문", "rating": 743 }, "… 5개"] }
+```
+
+| 필드 | 설명 |
+|---|---|
+| `rating` | 지금 레이팅 (정수). 판이 없으면 960 |
+| `games` | 반영한 판 수 |
+| `provisional` | `games < 10` |
+| `suggestedLevel` | 레이팅이 가장 가까운 단계 — `/start` 에 `"auto"` 를 보내면 고르는 단계 |
+| `levels` | AI 단계 레이팅 (난이도 버튼 옆에 보여 줄 때) |
+
+레이팅 저장소를 읽지 못하면 `503 rating unavailable` — 레이팅 표시만 숨기고 게임은 그대로 한다.
+`/start` 의 `"auto"` 도 이때는 보통(2)으로 시작한다.
+
 ## 데이터 수집 끄기
 
 관리자 설정 `streams/collect` 가 `false` 면 (migration 0006 `site_settings`, 최대 30초 뒤 적용) 게임은 그대로 되지만
@@ -355,3 +391,4 @@ x-streams-client: <종류>/<버전>
 | 2026-09-30 | 관리자 설정 (migration 0006): 수집 끄기, 공개 카드 선택 — 통계 응답에 `cards`, 꺼진 카드의 필드는 빠짐. `best` · `todayStarted` 는 쓰는 카드가 없어 빠짐 |
 | 2026-10-13 | 멀티(방) 프로토콜 초안 — 아직 구현 전 |
 | 2026-11-27 | `today*` 가 자정 뒤 첫 판이 올 때까지 어제 값으로 남던 것 — 응답할 때 날짜를 확인하고, 자정에 `/live` 로 비워진 값을 보낸다 (AIMBOOSTER 도 같다) |
+| 2026-12-05 | 레이팅 (migration 0009 `streams_ratings`): `/start` 의 `level: "auto"`, 마지막 `/move` 응답의 `rating`, `POST /api/streams/rating` |
