@@ -102,4 +102,4 @@ This could be caused by a class being stripped from the build even though it is 
 
 ## 개인정보
 
-계정에는 아이디, 비밀번호 해시, 묶인 playerId, 만든 시각만 저장해요. 이메일이나 이름은 받지 않습니다. playerId는 방 메시지로 다른 플레이어에게 보내지 않으니, 자기 번호를 아는 건 그 기기뿐이에요.
+계정에는 아이디, 비밀번호 해시, 묶인 playerId, 만든 시각만 저장해요. 이메일이나 이름은 받지 않습니다. playerId는 서버가 계정과 레이팅에 쓰지만, 방 메시지로 다른 플레이어에게 보내지는 않아요. 다른 플레이어는 내 번호를 알 수 없습니다.
