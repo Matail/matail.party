@@ -152,6 +152,7 @@ async function loadRating() {
 	try {
 		const r = await post('/rating', { playerId: id });
 		if (rating) return;   // 그 사이 판이 끝나 /move 로 더 새 값을 받았다
+		if (playerId() !== id) return;   // 그 사이 로그인 · 로그아웃으로 사람이 바뀌었다 (새 id 의 응답을 기다린다)
 		rating = r;
 		showRating();
 	} catch {
