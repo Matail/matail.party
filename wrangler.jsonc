@@ -46,9 +46,11 @@
 		{ "tag": "v2", "new_sqlite_classes": ["AimStatsHub"] },
 		{ "tag": "v3", "new_sqlite_classes": ["StreamsRoom"] }
 	],
-	// STREAMS 멀티 방 만들기: IP 당 1분에 5개. namespace_id 는 계정 안에서 겹치지 않게
+	// STREAMS 멀티 방 만들기: IP 당 1분에 5개. 기록 코드 받기·불러오기: IP 당 1분에 10번 (코드 맞히기 막기).
+	// namespace_id 는 계정 안에서 겹치지 않게
 	"ratelimits": [
-		{ "name": "ROOM_LIMIT", "namespace_id": "5101", "simple": { "limit": 5, "period": 60 } }
+		{ "name": "ROOM_LIMIT", "namespace_id": "5101", "simple": { "limit": 5, "period": 60 } },
+		{ "name": "CODE_LIMIT", "namespace_id": "5102", "simple": { "limit": 10, "period": 60 } }
 	],
 	// 요청이 먼 데이터센터(예: DFW)로 가도 D1(ICN) 가까이에서 Worker 를 돌리도록
 	"placement": { "mode": "smart" },

@@ -2,6 +2,7 @@
 //   POST /api/streams/start  { level | "auto", playerId? }  → { gameId, token, level, levelName, turn, card }
 //   POST /api/streams/move   { token, slot, thinkMs? }       → { token, aiSlot, turn, playerScore, aiScore, nextCard | finished (+ rating) }
 //   POST /api/streams/rating { playerId }                    → { rating, games, provisional, suggestedLevel, levels }  (점수 기반 Elo, rating.ts)
+//   POST /api/streams/player-code { playerId } → { code } · /player-code/load { code } → { playerId, code }  (기록 코드, playercode.ts)
 //   POST /api/streams/events { sessionId?, playerId?, events } → 202 { accepted }   (행동 기록, events.ts)
 //   GET  /api/streams/stats · /api/streams/live(웹소켓)                              (실시간 통계, stats.ts)
 //   POST /api/streams/rooms · /rooms/{code}/join, GET /rooms/{code}/ws(웹소켓)      (멀티 방, room.ts · roomdo.ts)
@@ -18,6 +19,7 @@ import type { StatsHub } from "./statshub.ts";
 import type { StreamsRoom } from "./roomdo.ts";
 import { CODE_CHARS, CODE_LEN, cleanName, normCode } from "./room.ts";
 import { N, newDeck, score } from "./game.ts";
+import { codeFor, formatPlayerCode, normPlayerCode, playerFor } from "./playercode.ts";
 import { LADDER, rateFinished, readRating, START_MEAN, view } from "./rating.ts";
 import { open, seal, type GameState } from "./state.ts";
 import { setting } from "../settings.ts";
@@ -29,6 +31,7 @@ export interface Env {
   STATS: DurableObjectNamespace<StatsHub>;
   ROOMS: DurableObjectNamespace<StreamsRoom>;
   ROOM_LIMIT: RateLimit;
+  CODE_LIMIT: RateLimit;
 }
 
 /** 실시간 통계는 한 곳(DO 하나)에 모은다 */
@@ -175,6 +178,28 @@ async function rating(req: Request, env: Env) {
   }
 }
 
+// ── 기록 코드 (docs/streams-api.md "기록 코드") — 코드 맞히기를 막으려고 둘 다 IP 당 제한 ──
+
+const codeLimited = async (req: Request, env: Env) =>
+  !(await env.CODE_LIMIT.limit({ key: req.headers.get("cf-connecting-ip") ?? "local" })).success;
+
+async function playerCode(req: Request, env: Env) {
+  const body = (await req.json().catch(() => ({}))) as { playerId?: unknown };
+  const playerId = typeof body.playerId === "string" ? body.playerId.slice(0, 64) : "";
+  if (!playerId) return json({ error: "playerId required" }, 400);
+  if (await codeLimited(req, env)) return json({ error: "too many requests" }, 429);
+  return json({ code: formatPlayerCode(await codeFor(env.DB, playerId, new Date().toISOString())) });
+}
+
+async function loadPlayerCode(req: Request, env: Env) {
+  const body = (await req.json().catch(() => ({}))) as { code?: unknown };
+  const code = normPlayerCode(body.code);
+  if (!code) return json({ error: "invalid code" }, 400);
+  if (await codeLimited(req, env)) return json({ error: "too many requests" }, 429);
+  const playerId = await playerFor(env.DB, code);
+  return playerId ? json({ playerId, code: formatPlayerCode(code) }) : json({ error: "code not found" }, 404);
+}
+
 async function events(req: Request, env: Env, ctx: ExecutionContext) {
   const batch = parseEvents(await req.json().catch(() => null));
   if (typeof batch === "string") return json({ error: batch }, 400);
@@ -243,5 +268,7 @@ export async function handleStreams(req: Request, env: Env, ctx: ExecutionContex
   if (path === "/api/streams/move") return move(req, env, ctx);
   if (path === "/api/streams/events") return events(req, env, ctx);
   if (path === "/api/streams/rating") return rating(req, env);
+  if (path === "/api/streams/player-code") return playerCode(req, env);
+  if (path === "/api/streams/player-code/load") return loadPlayerCode(req, env);
   return json({ error: "not found" }, 404);
 }

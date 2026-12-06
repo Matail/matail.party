@@ -342,7 +342,7 @@ AI 단계 레이팅은 고정이다: 입문 743 · 보통 1000 · 숙련 1114 ·
 - 반영하는 판: `playerId` 가 있고 끝까지 둔 AI 대전 중 학습 데이터 규칙(`streams_clean_games`)을 통과한 판 — 에디터 판, 옛 토큰으로 다시 둔 턴이 있는 판은 빠진다.
   상대 단계(직접 고름 · 자동)는 상관없다. 같은 판은 한 번만 반영한다. 멀티(방) 판은 아직 넣지 않는다.
 - `provisional` 은 반영한 판이 10판 미만일 때 `true` — 화면에 "배치 중" 처럼 표시한다.
-- 레이팅은 기기마다 따로다 (`playerId` 가 기기마다 다르다). 수집이 꺼진 동안 끝낸 판은 반영되지 않는다.
+- 레이팅은 `playerId` 마다 따로고, `playerId` 는 기기(브라우저)마다 다르다. 다른 기기에서 이어 두려면 아래 "기록 코드". 수집이 꺼진 동안 끝낸 판은 반영되지 않는다.
 
 ### `POST /api/streams/rating` — 내 레이팅
 
@@ -365,6 +365,30 @@ AI 단계 레이팅은 고정이다: 입문 743 · 보통 1000 · 숙련 1114 ·
 
 레이팅 저장소를 읽지 못하면 `503 rating unavailable` — 레이팅 표시만 숨기고 게임은 그대로 한다.
 `/start` 의 `"auto"` 도 이때는 보통(2)으로 시작한다.
+
+## 기록 코드 — 다른 기기에서 이어 두기
+
+`playerId` 하나에 8자 코드 하나 (`ABCD-EFGH`, 방 코드와 같은 글자: 헷갈리는 0·O·1·I·L 없음, migration 0010 `streams_player_codes`, `worker/streams/playercode.ts`).
+다른 기기에서 코드를 넣으면 그 `playerId` 를 받아 기기에 저장하고 앞으로 그것으로 요청한다 → 레이팅과 판 기록이 이어진다.
+그 기기가 쓰던 `playerId` 의 기록은 지워지지 않고 그대로 남는다 (다시 쓰려면 그 코드를 넣는다).
+이름 같은 개인 정보는 받지 않는다. 코드는 비밀번호가 아니다 — 코드를 아는 사람은 그 레이팅으로 둘 수 있다.
+두 요청 모두 IP 당 1분에 10번까지 (`429 too many requests`).
+
+### `POST /api/streams/player-code` — 내 코드
+
+요청 `{ "playerId": "0b6e…" }` (없으면 `400 playerId required`) → 응답 200 `{ "code": "K7Q2-M9XD" }`.
+코드가 없으면 만들고, 있으면 같은 코드를 준다.
+
+### `POST /api/streams/player-code/load` — 코드로 불러오기
+
+요청 `{ "code": "k7q2 m9xd" }` — 대소문자 · 대시 · 공백은 상관없다. 응답 200 `{ "playerId": "0b6e…", "code": "K7Q2-M9XD" }`.
+클라이언트는 받은 `playerId` 를 저장(웹 `localStorage['streams-player']`, Unity `PlayerPrefs["streams-player"]`)하고 `/rating` 을 다시 읽는다.
+
+| 응답 | 뜻 |
+|---|---|
+| `400 invalid code` | 8자가 아니거나 쓰지 않는 글자 |
+| `404 code not found` | 없는 코드 |
+| `429 too many requests` | 1분에 10번 넘게 |
 
 ## 데이터 수집 끄기
 
@@ -392,3 +416,4 @@ AI 단계 레이팅은 고정이다: 입문 743 · 보통 1000 · 숙련 1114 ·
 | 2026-10-13 | 멀티(방) 프로토콜 초안 — 아직 구현 전 |
 | 2026-11-27 | `today*` 가 자정 뒤 첫 판이 올 때까지 어제 값으로 남던 것 — 응답할 때 날짜를 확인하고, 자정에 `/live` 로 비워진 값을 보낸다 (AIMBOOSTER 도 같다) |
 | 2026-12-05 | 레이팅 (migration 0009 `streams_ratings`): `/start` 의 `level: "auto"`, 마지막 `/move` 응답의 `rating`, `POST /api/streams/rating` |
+| 2026-12-06 | 기록 코드 (migration 0010 `streams_player_codes`): `POST /api/streams/player-code` · `/player-code/load`, 레이트 리밋 `CODE_LIMIT` |
